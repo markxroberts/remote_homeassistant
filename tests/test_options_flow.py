@@ -60,3 +60,37 @@ async def test_saved_values_the_remote_no_longer_lists_can_be_kept(hass, remote,
     )
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"include_domains": ["vacuum"]})
     assert result["step_id"] == "general_filters"
+
+
+async def test_globs_are_retained_as_entities_not_domains(hass, remote, config_entry):
+    """YAML patterns remain selectable but do not generate fake domain choices."""
+    await _connected(
+        hass, remote, config_entry,
+        include_entities=["*.*_battery_plus", "sensor.*_battery_plus"],
+        exclude_entities=["light.secret*"],
+    )
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity_prefix": "garage_", "service_prefix": "garage_"}
+    )
+    assert result["step_id"] == "domain_entity_filters"
+    validators = {key.schema: validator for key, validator in result["data_schema"].schema.items()}
+    assert set(validators["include_domains"].options) == {"light", "switch"}
+    assert set(validators["exclude_domains"].options) == {"light", "switch"}
+    assert "*.*_battery_plus" in validators["include_entities"].options
+    assert "sensor.*_battery_plus" in validators["include_entities"].options
+    assert "light.secret*" in validators["exclude_entities"].options
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "include_entities": ["*.*_battery_plus", "sensor.*_battery_plus"],
+            "exclude_entities": ["light.secret*"],
+        },
+    )
+    assert result["step_id"] == "general_filters"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert result["type"] is data_entry_flow.FlowResultType.CREATE_ENTRY
+    assert config_entry.options["include_entities"] == ["*.*_battery_plus", "sensor.*_battery_plus"]
+    assert config_entry.options["exclude_entities"] == ["light.secret*"]

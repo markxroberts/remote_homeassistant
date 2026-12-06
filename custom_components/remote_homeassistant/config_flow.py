@@ -24,7 +24,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.instance_id import async_get
 from homeassistant.util import slugify
 
-from . import async_yaml_to_config_entry
+from . import async_yaml_to_config_entry, is_entity_pattern
 from .const import (
     CONF_ENTITY_PREFIX,  # pylint:disable=unused-import
     CONF_ENTITY_FRIENDLY_NAME_PREFIX,
@@ -446,5 +446,9 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         entities = sorted(
             remote._all_entity_names | include_entities | exclude_entities
         )
-        domains = sorted({entity_id.split(".")[0] for entity_id in entities})
+        domains = sorted({
+            entity_id.split(".")[0]
+            for entity_id in entities
+            if not is_entity_pattern(entity_id)
+        })
         return domains, entities
