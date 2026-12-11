@@ -189,7 +189,7 @@ include:
   default: include everything
   type: mapping of
     entities:
-      description: The list of entity ids to be included from the remote instance
+      description: The list of entity IDs or shell glob patterns (e.g. 'sensor.*_battery_plus') to be included from the remote instance
       type: list
     domains:
       description: The list of domains to be included from the remote instance
@@ -200,7 +200,7 @@ exclude:
   default: exclude nothing
   type: mapping of
     entities:
-      description: The list of entity ids to be excluded from the remote instance
+      description: The list of entity IDs or shell glob patterns (e.g. 'sensor.secret_*') to be excluded from the remote instance
       type: list
     domains:
       description: The list of domains to be excluded from the remote instance
