@@ -157,3 +157,35 @@ async def test_options_of_an_entry_that_is_not_loaded(hass, remote, config_entry
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["type"] is data_entry_flow.FlowResultType.ABORT
     assert result["reason"] == "not_loaded"
+
+async def test_globs_are_retained_as_entities_not_domains(hass, remote, config_entry):
+    """Existing patterns stay selectable and typed patterns survive a reload."""
+    await _connected(
+        hass, remote, config_entry,
+        include_entities=["*.*_battery_plus", "sensor.*_battery_plus"],
+        exclude_entities=["light.secret*"],
+    )
+    result = await _to_step(hass, config_entry, "domain_entity_filters")
+    selectors = {key.schema: selector for key, selector in result["data_schema"].schema.items()}
+    assert set(selectors["include_domains"].config["options"]) == {"light", "switch"}
+    assert set(selectors["exclude_domains"].config["options"]) == {"light", "switch"}
+    assert "*.*_battery_plus" in selectors["include_entities"].config["options"]
+    assert "sensor.*_battery_plus" in selectors["include_entities"].config["options"]
+    assert "light.secret*" in selectors["exclude_entities"].config["options"]
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "include_entities": ["*.*_battery_plus", "sensor.*_battery_plus", "sensor.new?"],
+            "exclude_entities": ["light.secret*"],
+        },
+    )
+    assert result["step_id"] == "general_filters"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert result["type"] is data_entry_flow.FlowResultType.CREATE_ENTRY
+    assert config_entry.options["include_entities"] == ["*.*_battery_plus", "sensor.*_battery_plus", "sensor.new?"]
+    assert config_entry.options["exclude_entities"] == ["light.secret*"]
+    await wait_for(lambda: remote.connection_count == 2)
+    await remote.set_state("sensor.new1", "42")
+    await wait_for(lambda: state_of(hass, "sensor.garage_new1") == "42")
