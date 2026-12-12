@@ -311,3 +311,52 @@ async def test_upgrade_keeps_the_connection_sensor_entity_id(hass, remote, confi
     await setup_entry(hass, config_entry)
     await wait_for(lambda: state_of(hass, "sensor.remote_connection_to_127_0_0_1_8123") == "connected")
     assert hass.states.get("sensor.garage_connection") is None
+
+@pytest.mark.parametrize(
+    ("include_entities", "exclude_entities", "expected"),
+    [
+        (["sensor.*_battery_plus"], [], {"sensor.garage_desk_battery_plus", "sensor.garage_hall_battery_plus"}),
+        ([], ["sensor.*_battery_plus"], {"sensor.garage_temp", "switch.garage_pump"}),
+        (["sensor.*_battery_plus", "switch.pump"], ["sensor.hall_*"], {"sensor.garage_desk_battery_plus", "switch.garage_pump"}),
+        (["sensor.*_battery_plus", "sensor.temp"], ["sensor.hall_battery_plus"], {"sensor.garage_desk_battery_plus", "sensor.garage_temp"}),
+        (["sensor.[dh]*_battery_plus", "sensor.tem?"], ["sensor.desk_*", "sensor.no_match*"], {"sensor.garage_hall_battery_plus", "sensor.garage_temp"}),
+        ([], [], {"sensor.garage_desk_battery_plus", "sensor.garage_hall_battery_plus", "sensor.garage_temp", "switch.garage_pump"}),
+    ],
+)
+async def test_glob_entity_filters(hass, remote, config_entry, include_entities, exclude_entities, expected):
+    """Exact IDs and shell globs share the original include/exclude semantics."""
+    remote.states.update({
+        "sensor.desk_battery_plus": {"state": "80", "attributes": {}},
+        "sensor.hall_battery_plus": {"state": "70", "attributes": {}},
+        "sensor.temp": {"state": "20", "attributes": {}},
+        "switch.pump": {"state": "on", "attributes": {}},
+    })
+    _entry_with_options(
+        config_entry, hass, include_entities=include_entities, exclude_entities=exclude_entities
+    )
+    await setup_entry(hass, config_entry)
+    connection = config_entry.runtime_data
+    await wait_for(lambda: len(connection._all_entity_names) == 4)
+    relayed = {
+        s.entity_id for s in hass.states.async_all()
+        if s.entity_id.split(".")[1].startswith("garage_")
+    }
+    assert relayed == expected
+
+
+async def test_glob_filters_apply_to_new_remote_states(hass, remote, config_entry):
+    """A matching entity appearing after initial sync is relayed automatically."""
+    remote.states["sensor.desk_battery_plus"] = {"state": "80", "attributes": {}}
+    _entry_with_options(
+        config_entry, hass,
+        include_entities=["sensor.*_battery_plus"],
+        exclude_entities=["sensor.secret*"],
+    )
+    await setup_entry(hass, config_entry)
+    await wait_for(lambda: state_of(hass, "sensor.garage_desk_battery_plus") == "80")
+    await remote.set_state("sensor.secret_battery_plus", "10")
+    await remote.set_state("sensor.other", "20")
+    await remote.set_state("sensor.new_battery_plus", "70")
+    await wait_for(lambda: state_of(hass, "sensor.garage_new_battery_plus") == "70")
+    assert state_of(hass, "sensor.garage_secret_battery_plus") is None
+    assert state_of(hass, "sensor.garage_other") is None
